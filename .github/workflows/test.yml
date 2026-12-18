@@ -1,0 +1,89 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit-test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        run: go build -v ./...
+
+      - name: Test
+        run: go test -v ./...
+
+      - name: Vet
+        run: go vet ./...
+
+  container-test:
+    name: Container Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4
+
+      - name: Build Containerfile
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        with:
+          file: ./Containerfile
+          load: true
+          tags: caddy-certmagic-ratelimit:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run container
+        run: |
+          docker run -d \
+            --name caddy-test \
+            -p 8080:8080 \
+            -p 2019:2019 \
+            -e CERTMAGIC_RATE_LIMIT_EVENTS=5 \
+            -e CERTMAGIC_RATE_LIMIT_WINDOW=1m \
+            -v ${{ github.workspace }}/test/Caddyfile:/app/Caddyfile:ro \
+            caddy-certmagic-ratelimit:test \
+            caddy run --config /app/Caddyfile --adapter caddyfile
+
+      - name: Wait for Caddy to start
+        run: sleep 5
+
+      - name: Check Caddy is running
+        run: docker logs caddy-test
+
+      - name: Test endpoint
+        run: |
+          curl -s --fail http://localhost:8080/ | grep -q "Hello"
+
+      - name: Check rate limit override was applied from environment
+        run: |
+          docker logs caddy-test 2>&1 | grep -F "[ratelimitoverride] certmagic rate limit set to 5 events / 1m0s"
+
+      - name: Check rate limit override was applied from Caddyfile
+        run: |
+          CONFIG=$(curl -s http://localhost:2019/config/)
+          echo "${CONFIG}" | jq -r '.'
+          # Check that the Caddyfile global option was adapted into the certmagic_rate_limit app
+          echo "${CONFIG}" | jq -e '.apps.certmagic_rate_limit == {"events": 10, "window": 120000000000}'
+          # Check that the Caddyfile values took precedence over the environment
+          docker logs caddy-test 2>&1 | grep "certmagic rate limit configured" | grep -F '"events":10' | grep -F '"window":120'
+
+      - name: Stop and remove container
+        if: always()
+        run: |
+          docker stop caddy-test || true
+          docker rm caddy-test || true

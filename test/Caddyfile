@@ -1,0 +1,12 @@
+{
+	debug
+	admin :2019
+	certmagic_rate_limit {
+		events 10
+		window 2m
+	}
+}
+
+:8080 {
+	respond "Hello"
+}

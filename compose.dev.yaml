@@ -1,0 +1,14 @@
+services:
+  caddy:
+    build:
+      context: .
+      dockerfile: Containerfile
+    command: [ "caddy", "run", "--config", "/app/Caddyfile", "--adapter", "caddyfile" ]
+    environment:
+      CERTMAGIC_RATE_LIMIT_EVENTS: "5"
+      CERTMAGIC_RATE_LIMIT_WINDOW: "1m"
+    ports:
+      - "8080:8080"
+      - "2019:2019"
+    volumes:
+      - ./test/Caddyfile:/app/Caddyfile:ro
