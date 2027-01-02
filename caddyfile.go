@@ -11,6 +11,24 @@ import (
 
 func init() {
 	httpcaddyfile.RegisterGlobalOption("certmagic_rate_limit", parseGlobalOption)
+	httpcaddyfile.RegisterGlobalOption("certmagic_combine_www", parseCombineWWWOption)
+}
+
+// parseCombineWWWOption enables the certmagic_combine_www app from the global
+// options block. The option takes no arguments:
+//
+//	certmagic_combine_www
+func parseCombineWWWOption(d *caddyfile.Dispenser, _ any) (any, error) {
+	d.Next() // consume option name
+
+	if d.NextArg() || d.NextBlock(0) {
+		return nil, d.ArgErr()
+	}
+
+	return httpcaddyfile.App{
+		Name:  "certmagic_combine_www",
+		Value: caddyconfig.JSON(CombineWWW{}, nil),
+	}, nil
 }
 
 // parseGlobalOption sets up the certmagic_rate_limit app from the global options block:

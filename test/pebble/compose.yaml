@@ -1,0 +1,55 @@
+name: pebble-smoke-test
+
+# The Pebble ACME server, its DNS server, and Caddy built with this module.
+services:
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.10.3
+    command: ["-config", "/config.json", "-dnsserver", "10.30.50.3:8053"]
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+    ports:
+      - "127.0.0.1:14000:14000"
+    volumes:
+      - ./config.json:/config.json:ro
+      # shares the CA certificate of Pebble's API with Caddy
+      - certs:/test/certs
+    networks:
+      acme:
+        ipv4_address: 10.30.50.2
+
+  challtestsrv:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:2.10.3
+    # resolves every name to Caddy, and only serves DNS and the management API
+    command: ["-defaultIPv4", "10.30.50.4", "-defaultIPv6", "", "-http01", "", "-https01", "", "-tlsalpn01", "", "-doh", ""]
+    ports:
+      - "127.0.0.1:8055:8055"
+    networks:
+      acme:
+        ipv4_address: 10.30.50.3
+
+  caddy:
+    build:
+      context: ../..
+      dockerfile: Containerfile
+    depends_on:
+      - pebble
+      - challtestsrv
+    ports:
+      - "127.0.0.1:5080:80"
+      - "127.0.0.1:5001:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/pebble-certs:ro
+    networks:
+      acme:
+        ipv4_address: 10.30.50.4
+
+volumes:
+  certs:
+
+networks:
+  acme:
+    ipam:
+      config:
+        - subnet: 10.30.50.0/24
